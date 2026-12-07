@@ -2,11 +2,9 @@ package com.g2rain.web.exception;
 
 
 import com.g2rain.common.exception.BusinessException;
-import com.g2rain.common.exception.ExceptionProcessor;
 import com.g2rain.common.exception.FieldError;
 import com.g2rain.common.exception.SystemErrorCode;
 import com.g2rain.common.model.Result;
-import com.g2rain.common.web.PrincipalContextHolder;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolation;
@@ -14,7 +12,6 @@ import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
@@ -39,7 +36,7 @@ import java.util.stream.Collectors;
  * <p>{@code GlobalExceptionHandler} 是全局异常处理类，用于统一捕获和处理业务异常及请求校验异常。</p>
  * <p>
  * 当 {@code g2rain.web.enabled=true}（默认开启）时生效。
- * 它统一将各种异常转换为 {@link Result} 响应对象，并返回 HTTP 200 状态码。
+ * 它统一将各种异常转换为 {@link BusinessException}，再经 {@link ErrorRenderers} 输出，缺省为 HTTP 200 + {@link Result}。
  * </p>
  *
  * <p>功能包括：</p>
@@ -60,7 +57,7 @@ import java.util.stream.Collectors;
  * throw new BusinessException(SystemErrorCode.SOME_ERROR, "业务错误描述");
  *
  * // 返回的 HTTP 响应为：
- * // HTTP 200 OK
+ * // 由渲染器决定，缺省为 200
  * // Body: {
  * //     "code": "...",
  * //     "message": "...",
@@ -77,32 +74,29 @@ import java.util.stream.Collectors;
 public class GlobalExceptionHandler {
 
     /**
-     * 异常处理器，用于将 {@link BusinessException} 转换为 {@link Result} 响应。
+     * 错误渲染器，决定状态码与响应体。
      */
-    private final ExceptionProcessor exceptionProcessor;
+    private final ErrorRenderers errorRenderers;
 
     /**
      * 构造函数
      *
-     * @param exceptionProcessor 注入的异常处理器，用于统一转换异常
+     * @param errorRenderers 错误渲染器
      */
-    public GlobalExceptionHandler(ExceptionProcessor exceptionProcessor) {
-        this.exceptionProcessor = exceptionProcessor;
+    public GlobalExceptionHandler(ErrorRenderers errorRenderers) {
+        this.errorRenderers = errorRenderers;
     }
 
     /**
      * 处理业务异常 {@link BusinessException}。
      *
      * @param ex 捕获的业务异常
-     * @return 包含错误码和消息的统一 {@link Result} 响应，HTTP 状态码 200
+     * @return 包含错误码和消息的统一 {@link Result} 响应，由渲染器决定，缺省为 200
      */
     @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<Result<Void>> handleException(HttpServletResponse rsp, BusinessException ex) {
+    public ResponseEntity<Object> handleException(HttpServletRequest request, HttpServletResponse rsp, BusinessException ex) {
         log.error("业务异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
-        Result<Void> result = exceptionProcessor.process(ex,
-            PrincipalContextHolder.getAcceptLanguage()
-        );
-        return respond(rsp, result);
+        return respond(request, rsp, errorRenderers, ex);
     }
 
     /**
@@ -111,10 +105,10 @@ public class GlobalExceptionHandler {
      * <p>针对{@code @RequestBody} 和{@code @ModelAttribute} 有效</p>
      *
      * @param ex 捕获的校验异常
-     * @return 包含字段错误信息的 {@link Result} 响应，HTTP 状态码 200
+     * @return 包含字段错误信息的 {@link Result} 响应，由渲染器决定，缺省为 200
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Result<Void>> handleValidationException(HttpServletResponse rsp, MethodArgumentNotValidException ex) {
+    public ResponseEntity<Object> handleValidationException(HttpServletRequest request, HttpServletResponse rsp, MethodArgumentNotValidException ex) {
         log.error("参数验证失败异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
         List<org.springframework.validation.FieldError> fieldErrors = ex.getBindingResult().getFieldErrors();
         List<FieldError> subErrors = new ArrayList<>(fieldErrors.size());
@@ -162,11 +156,8 @@ public class GlobalExceptionHandler {
             }
         });
 
-        Result<Void> result = exceptionProcessor.process(
-            new BusinessException(SystemErrorCode.PARAM_INVALID, subErrors),
-            PrincipalContextHolder.getAcceptLanguage()
-        );
-        return respond(rsp, result);
+        return respond(request, rsp, errorRenderers,
+            new BusinessException(SystemErrorCode.PARAM_INVALID, subErrors));
     }
 
     /**
@@ -174,10 +165,10 @@ public class GlobalExceptionHandler {
      * 将 {@link ConstraintViolation} 转换为 {@link FieldError} 并返回。
      *
      * @param ex 捕获的约束违规异常
-     * @return 包含字段错误信息的 {@link Result} 响应，HTTP 状态码 200
+     * @return 包含字段错误信息的 {@link Result} 响应，由渲染器决定，缺省为 200
      */
     @ExceptionHandler(ConstraintViolationException.class)
-    public ResponseEntity<Result<Void>> handleConstraintViolationException(HttpServletResponse rsp, ConstraintViolationException ex) {
+    public ResponseEntity<Object> handleConstraintViolationException(HttpServletRequest request, HttpServletResponse rsp, ConstraintViolationException ex) {
         log.error("参数校验失败异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
         Set<ConstraintViolation<?>> violations = ex.getConstraintViolations();
         List<FieldError> subErrors = new ArrayList<>(violations.size());
@@ -225,11 +216,8 @@ public class GlobalExceptionHandler {
             subErrors.add(new FieldError(field, SystemErrorCode.PARAM_INVALID, invalidValue, violation.getMessage()));
         });
 
-        Result<Void> result = exceptionProcessor.process(
-            new BusinessException(SystemErrorCode.PARAM_INVALID, subErrors),
-            PrincipalContextHolder.getAcceptLanguage()
-        );
-        return respond(rsp, result);
+        return respond(request, rsp, errorRenderers,
+            new BusinessException(SystemErrorCode.PARAM_INVALID, subErrors));
     }
 
     /**
@@ -237,10 +225,10 @@ public class GlobalExceptionHandler {
      * 将字段绑定错误转换为 {@link FieldError} 并返回。
      *
      * @param ex 捕获的绑定异常
-     * @return 包含字段错误信息的 {@link Result} 响应，HTTP 状态码 200
+     * @return 包含字段错误信息的 {@link Result} 响应，由渲染器决定，缺省为 200
      */
     @ExceptionHandler(BindException.class)
-    public ResponseEntity<Result<Void>> handleBindException(HttpServletResponse rsp, BindException ex) {
+    public ResponseEntity<Object> handleBindException(HttpServletRequest request, HttpServletResponse rsp, BindException ex) {
         log.error("参数绑定失败异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
         List<org.springframework.validation.FieldError> fieldErrors = ex.getBindingResult().getFieldErrors();
         List<FieldError> subErrors = new ArrayList<>(fieldErrors.size());
@@ -281,21 +269,18 @@ public class GlobalExceptionHandler {
             subErrors.add(new FieldError(field, SystemErrorCode.PARAM_INVALID, value, fieldError.getDefaultMessage()));
         });
 
-        Result<Void> result = exceptionProcessor.process(
-            new BusinessException(SystemErrorCode.PARAM_INVALID, subErrors),
-            PrincipalContextHolder.getAcceptLanguage()
-        );
-        return respond(rsp, result);
+        return respond(request, rsp, errorRenderers,
+            new BusinessException(SystemErrorCode.PARAM_INVALID, subErrors));
     }
 
     /**
      * 处理请求参数类型不匹配异常 {@link TypeMismatchException}。
      *
      * @param ex 捕获的类型不匹配异常
-     * @return 包含字段类型错误信息的 {@link Result} 响应，HTTP 状态码 200
+     * @return 包含字段类型错误信息的 {@link Result} 响应，由渲染器决定，缺省为 200
      */
     @ExceptionHandler(TypeMismatchException.class)
-    public ResponseEntity<Result<Void>> handleTypeMismatchException(HttpServletResponse rsp, TypeMismatchException ex) {
+    public ResponseEntity<Object> handleTypeMismatchException(HttpServletRequest request, HttpServletResponse rsp, TypeMismatchException ex) {
         log.error("参数类型不匹配异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
         String field = ex.getPropertyName();
         Object value = ex.getValue();
@@ -305,88 +290,76 @@ public class GlobalExceptionHandler {
 
         BusinessException be = new BusinessException(SystemErrorCode.PARAM_INVALID);
         be.addFieldError(new FieldError(field, SystemErrorCode.PARAM_TYPE_MISMATCH, value, requiredType));
-        Result<Void> result = exceptionProcessor.process(be,
-            PrincipalContextHolder.getAcceptLanguage()
-        );
-        return respond(rsp, result);
+        return respond(request, rsp, errorRenderers, be);
     }
 
     /**
      * 处理请求方法不支持异常 {@link HttpRequestMethodNotSupportedException} (405)。
      *
-     * @param req 请求对象
-     * @param ex  捕获的异常
-     * @return 包含方法不支持信息的 {@link Result} 响应，HTTP 状态码 200
+     * @param request 请求对象
+     * @param ex      捕获的异常
+     * @return 包含方法不支持信息的 {@link Result} 响应，由渲染器决定，缺省为 200
      */
     @SuppressWarnings("ConstantConditions")
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ResponseEntity<Result<Void>> handleHttpRequestMethodNotSupportedException(HttpServletRequest req, HttpServletResponse rsp, HttpRequestMethodNotSupportedException ex) {
+    public ResponseEntity<Object> handleHttpRequestMethodNotSupportedException(HttpServletRequest request, HttpServletResponse rsp, HttpRequestMethodNotSupportedException ex) {
         log.error("不支持的HTTP方法异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
-        String uri = req.getRequestURI(); // 获取请求 URI
+        String uri = request.getRequestURI(); // 获取请求 URI
         String method = ex.getMethod();
         String[] supportedMethods = ex.getSupportedMethods();
         String supported = String.join(", ", Objects.nonNull(supportedMethods) ? supportedMethods : new String[]{});
 
-        Result<Void> result = exceptionProcessor.process(
-            new BusinessException(SystemErrorCode.METHOD_NOT_SUPPORTED, uri, method, supported),
-            PrincipalContextHolder.getAcceptLanguage()
-        );
-        return respond(rsp, result);
+        return respond(request, rsp, errorRenderers,
+            new BusinessException(SystemErrorCode.METHOD_NOT_SUPPORTED, uri, method, supported));
     }
 
     /**
      * 处理请求 Content-Type 不支持异常 {@link HttpMediaTypeNotSupportedException} (415)。
      *
-     * @param req 请求对象
-     * @param ex  捕获的异常
-     * @return 包含 Content-Type 不支持信息的 {@link Result} 响应，HTTP 状态码 200
+     * @param request 请求对象
+     * @param ex      捕获的异常
+     * @return 包含 Content-Type 不支持信息的 {@link Result} 响应，由渲染器决定，缺省为 200
      */
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
-    public ResponseEntity<Result<Void>> handleHttpMediaTypeNotSupportedException(HttpServletRequest req, HttpServletResponse rsp, HttpMediaTypeNotSupportedException ex) {
+    public ResponseEntity<Object> handleHttpMediaTypeNotSupportedException(HttpServletRequest request, HttpServletResponse rsp, HttpMediaTypeNotSupportedException ex) {
         log.error("不支持的请求格式异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
-        String uri = req.getRequestURI();
+        String uri = request.getRequestURI();
         MediaType mediaType = ex.getContentType();
         String contentType = Objects.nonNull(mediaType) ? mediaType.toString() : "unknown";
         String supported = ex.getSupportedMediaTypes().stream().map(Object::toString).collect(Collectors.joining(", "));
 
-        Result<Void> result = exceptionProcessor.process(
-            new BusinessException(SystemErrorCode.MEDIA_TYPE_NOT_SUPPORTED, uri, contentType, supported),
-            PrincipalContextHolder.getAcceptLanguage()
-        );
-        return respond(rsp, result);
+        return respond(request, rsp, errorRenderers,
+            new BusinessException(SystemErrorCode.MEDIA_TYPE_NOT_SUPPORTED, uri, contentType, supported));
     }
 
     /**
      * 处理响应 Accept 不支持异常 {@link HttpMediaTypeNotAcceptableException} (406)。
      *
-     * @param req 请求对象
-     * @param ex  捕获的异常
-     * @return 包含 Accept 不支持信息的 {@link Result} 响应，HTTP 状态码 200
+     * @param request 请求对象
+     * @param ex      捕获的异常
+     * @return 包含 Accept 不支持信息的 {@link Result} 响应，由渲染器决定，缺省为 200
      */
     @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
-    public ResponseEntity<Result<Void>> handleHttpMediaTypeNotAcceptableException(HttpServletRequest req, HttpServletResponse rsp, HttpMediaTypeNotAcceptableException ex) {
+    public ResponseEntity<Object> handleHttpMediaTypeNotAcceptableException(HttpServletRequest request, HttpServletResponse rsp, HttpMediaTypeNotAcceptableException ex) {
         log.error("客户端Accept类型不支持异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
-        String uri = req.getRequestURI();
+        String uri = request.getRequestURI();
         String supported = ex.getSupportedMediaTypes().stream().map(Object::toString).collect(Collectors.joining(", "));
 
-        Result<Void> result = exceptionProcessor.process(
-            new BusinessException(SystemErrorCode.MEDIA_TYPE_NOT_ACCEPTABLE, uri, supported),
-            PrincipalContextHolder.getAcceptLanguage()
-        );
-        return respond(rsp, result);
+        return respond(request, rsp, errorRenderers,
+            new BusinessException(SystemErrorCode.MEDIA_TYPE_NOT_ACCEPTABLE, uri, supported));
     }
 
     /**
      * 处理请求 Header、PathVariable、参数缺失异常 {@link ServletRequestBindingException}。
      *
-     * @param req 请求对象
-     * @param ex  捕获的异常
-     * @return 包含缺失信息的 {@link Result} 响应，HTTP 状态码 200
+     * @param request 请求对象
+     * @param ex      捕获的异常
+     * @return 包含缺失信息的 {@link Result} 响应，由渲染器决定，缺省为 200
      */
     @ExceptionHandler(ServletRequestBindingException.class)
-    public ResponseEntity<Result<Void>> handleServletRequestBindingException(HttpServletRequest req, HttpServletResponse rsp, ServletRequestBindingException ex) {
+    public ResponseEntity<Object> handleServletRequestBindingException(HttpServletRequest request, HttpServletResponse rsp, ServletRequestBindingException ex) {
         log.error("请求参数绑定异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
-        String uri = req.getRequestURI();
+        String uri = request.getRequestURI();
         String type;
         String name;
 
@@ -409,33 +382,28 @@ public class GlobalExceptionHandler {
             }
         }
 
-        Result<Void> result = exceptionProcessor.process(
-            new BusinessException(SystemErrorCode.REQUEST_BINDING_ERROR, uri, type, name),
-            PrincipalContextHolder.getAcceptLanguage()
-        );
-        return respond(rsp, result);
+        return respond(request, rsp, errorRenderers,
+            new BusinessException(SystemErrorCode.REQUEST_BINDING_ERROR, uri, type, name));
     }
 
     /**
      * 全局兜底异常处理。
      *
      * @param ex 捕获的未知异常
-     * @return 包含系统内部错误信息的 {@link Result} 响应，HTTP 状态码 200
+     * @return 包含系统内部错误信息的 {@link Result} 响应，由渲染器决定，缺省为 200
      */
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Result<Void>> handleException(HttpServletResponse rsp, Exception ex) {
+    public ResponseEntity<Object> handleException(HttpServletRequest request, HttpServletResponse rsp, Exception ex) {
         log.error("全局异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
-        Result<Void> result = exceptionProcessor.process(
-            new BusinessException(SystemErrorCode.SYSTEM_INTERNAL_ERROR, ex.getMessage()),
-            PrincipalContextHolder.getAcceptLanguage()
-        );
-        return respond(rsp, result);
+        return respond(request, rsp, errorRenderers,
+            new BusinessException(SystemErrorCode.SYSTEM_INTERNAL_ERROR, ex.getMessage()));
     }
 
     /**
-     * SSE / 响应已提交时不再写 JSON {@link Result}，避免二次 {@code HttpMessageNotWritableException}。
+     * SSE / 响应已提交时不再写响应体。否则按渲染结果返回状态码与响应体。
      */
-    static ResponseEntity<Result<Void>> respond(HttpServletResponse response, Result<Void> result) {
+    static ResponseEntity<Object> respond(HttpServletRequest request, HttpServletResponse response,
+                                          ErrorRenderers renderers, BusinessException ex) {
         if (response.isCommitted()) {
             return null;
         }
@@ -445,6 +413,7 @@ public class GlobalExceptionHandler {
             return null;
         }
 
-        return new ResponseEntity<>(result, HttpStatus.OK);
+        RenderedError rendered = renderers.render(ex, request);
+        return ResponseEntity.status(rendered.status()).body(rendered.body());
     }
 }

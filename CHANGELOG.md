@@ -4,6 +4,9 @@
 
 - 依赖 `g2rain-common` 1.0.10，身份上下文支持访客 ID。
 - Redis Binder 健康检查仅在 classpath 中有 Spring Boot Health 时装配，缺少时不再导致 Binder 自动配置加载失败。
+- 新增 `ErrorRenderer` 机制，全局异常经渲染器输出，缺省仍为 HTTP 200 加 `Result`。
+- `GlobalExceptionFilter` 的构造参数由 `ExceptionProcessor` 改为 `ErrorRenderers`（不兼容）。
+- `IsolationErrorCode` 补语义类别。
 
 ## 1.0.6 — 待发布
 

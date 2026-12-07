@@ -1,10 +1,8 @@
 package com.g2rain.web.exception;
 
 import com.g2rain.common.exception.BusinessException;
-import com.g2rain.common.exception.ExceptionProcessor;
 import com.g2rain.common.exception.SystemErrorCode;
-import com.g2rain.common.model.Result;
-import com.g2rain.common.web.PrincipalContextHolder;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -34,17 +32,17 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class DataAccessExceptionHandler {
 
     /**
-     * 异常处理器，用于将 {@link BusinessException} 转换为 {@link Result} 响应。
+     * 错误渲染器，决定状态码与响应体。
      */
-    private final ExceptionProcessor exceptionProcessor;
+    private final ErrorRenderers errorRenderers;
 
     /**
      * 构造函数
      *
-     * @param exceptionProcessor 注入的异常处理器，用于统一转换异常
+     * @param errorRenderers 错误渲染器
      */
-    public DataAccessExceptionHandler(ExceptionProcessor exceptionProcessor) {
-        this.exceptionProcessor = exceptionProcessor;
+    public DataAccessExceptionHandler(ErrorRenderers errorRenderers) {
+        this.errorRenderers = errorRenderers;
     }
 
     /**
@@ -52,12 +50,12 @@ public class DataAccessExceptionHandler {
      *
      * @param rsp 响应
      * @param ex  唯一键冲突异常
-     * @return {@link SystemErrorCode#DATA_EXISTS} 响应，HTTP 状态码 200
+     * @return {@link SystemErrorCode#DATA_EXISTS} 响应，由渲染器决定，缺省为 200
      */
     @ExceptionHandler(DuplicateKeyException.class)
-    public ResponseEntity<Result<Void>> handleDuplicateKey(HttpServletResponse rsp, DuplicateKeyException ex) {
+    public ResponseEntity<Object> handleDuplicateKey(HttpServletRequest request, HttpServletResponse rsp, DuplicateKeyException ex) {
         log.error("唯一键冲突异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
-        return respond(rsp, SystemErrorCode.DATA_EXISTS);
+        return respond(request, rsp, SystemErrorCode.DATA_EXISTS);
     }
 
     /**
@@ -65,25 +63,24 @@ public class DataAccessExceptionHandler {
      *
      * @param rsp 响应
      * @param ex  约束违反异常
-     * @return {@link SystemErrorCode#DATA_CONSTRAINT_VIOLATED} 响应，HTTP 状态码 200
+     * @return {@link SystemErrorCode#DATA_CONSTRAINT_VIOLATED} 响应，由渲染器决定，缺省为 200
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<Result<Void>> handleIntegrityViolation(HttpServletResponse rsp,
-                                                                 DataIntegrityViolationException ex) {
+    public ResponseEntity<Object> handleIntegrityViolation(HttpServletRequest request, HttpServletResponse rsp,
+                                                           DataIntegrityViolationException ex) {
         log.error("数据约束异常处理-{}: {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
-        return respond(rsp, SystemErrorCode.DATA_CONSTRAINT_VIOLATED);
+        return respond(request, rsp, SystemErrorCode.DATA_CONSTRAINT_VIOLATED);
     }
 
     /**
      * 按错误码组装响应。
      *
+     * @param request   请求
      * @param rsp       响应
      * @param errorCode 错误码
      * @return 统一响应
      */
-    private ResponseEntity<Result<Void>> respond(HttpServletResponse rsp, SystemErrorCode errorCode) {
-        Result<Void> result = exceptionProcessor.process(new BusinessException(errorCode),
-            PrincipalContextHolder.getAcceptLanguage());
-        return GlobalExceptionHandler.respond(rsp, result);
+    private ResponseEntity<Object> respond(HttpServletRequest request, HttpServletResponse rsp, SystemErrorCode errorCode) {
+        return GlobalExceptionHandler.respond(request, rsp, errorRenderers, new BusinessException(errorCode));
     }
 }
