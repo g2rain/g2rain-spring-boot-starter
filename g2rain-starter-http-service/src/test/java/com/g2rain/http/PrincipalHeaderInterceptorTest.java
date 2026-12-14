@@ -1,4 +1,4 @@
-package com.g2rain.web.client;
+package com.g2rain.http;
 
 import com.g2rain.common.web.PrincipalContext;
 import com.g2rain.common.web.PrincipalContextHolder;

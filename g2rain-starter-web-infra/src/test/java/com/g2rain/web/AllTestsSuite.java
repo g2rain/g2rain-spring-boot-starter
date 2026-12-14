@@ -2,7 +2,6 @@ package com.g2rain.web;
 
 import com.g2rain.web.autoconfigure.HttpMessageConverterChainTest;
 import com.g2rain.web.autoconfigure.WebAutoConfigurationTest;
-import com.g2rain.web.client.PrincipalHeaderInterceptorTest;
 import com.g2rain.web.filters.AccessLogFilterTest;
 import com.g2rain.web.filters.HttpWrapperFilterTest;
 import com.g2rain.web.filters.PrincipalContextFilterTest;
@@ -23,9 +22,6 @@ import org.junit.platform.suite.api.SuiteDisplayName;
     // 拦截器测试
     LoginGuardInterceptorTest.class,
     IdentityParamInjectorTest.class,
-
-    // 出站客户端测试
-    PrincipalHeaderInterceptorTest.class,
 
     // 自动配置测试
     WebAutoConfigurationTest.class,

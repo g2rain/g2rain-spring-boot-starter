@@ -22,8 +22,19 @@
 
     <dependencies>
         <dependency>
+            <groupId>com.g2rain</groupId>
+            <artifactId>g2rain-starter-http-service</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-openfeign</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-restclient</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

@@ -1,6 +1,8 @@
 package com.g2rain.data.isolation;
 
 
+import com.g2rain.http.HttpServiceAutoConfiguration;
+import com.g2rain.http.InternalHttpClients;
 import com.g2rain.data.isolation.processor.IsolationConstraintProcessor;
 import com.g2rain.data.isolation.processor.IsolationQueryProcessor;
 import com.g2rain.data.isolation.support.CachedDataPermissionPolicyResolver;
@@ -18,12 +20,8 @@ import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.boot.autoconfigure.ConfigurationCustomizer;
 import org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.BeanFactoryAnnotationUtils;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.AutoConfigureAfter;
-import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.AllNestedConditions;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -31,18 +29,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.cloud.client.loadbalancer.LoadBalanced;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.util.StringUtils;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.support.RestClientAdapter;
-import org.springframework.web.service.invoker.HttpServiceProxyFactory;
-import org.springframework.web.util.UriComponentsBuilder;
-
-import java.util.Objects;
 
 /**
  * MyBatis 扩展能力自动装配入口。
@@ -63,7 +53,7 @@ import java.util.Objects;
  * <p>生效条件与顺序：</p>
  * <ul>
  *     <li>仅在类路径存在 {@link SqlSessionFactory} 时生效（MyBatis 环境）。</li>
- *     <li>通过 {@link AutoConfigureBefore} 保证在 {@link MybatisAutoConfiguration} 前完成关键 Bean 注册。</li>
+ *     <li>通过 {@code @AutoConfiguration(before = ...)} 保证在 {@link MybatisAutoConfiguration} 前完成关键 Bean 注册。</li>
  *     <li>数据隔离子配置受 {@code g2rain.data.isolation.enabled} 控制，默认开启。</li>
  * </ul>
  *
@@ -76,9 +66,8 @@ import java.util.Objects;
  * @author 孙兴宝
  * @version 1.0
  */
-@AutoConfiguration
+@AutoConfiguration(after = HttpServiceAutoConfiguration.class, before = MybatisAutoConfiguration.class)
 @ConditionalOnClass(SqlSessionFactory.class)
-@AutoConfigureBefore(MybatisAutoConfiguration.class)
 @EnableConfigurationProperties(IsolationProperties.class)
 public class IsolationAutoConfiguration {
 
@@ -102,37 +91,13 @@ public class IsolationAutoConfiguration {
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnProperty(prefix = "g2rain.data.isolation", name = "enabled", havingValue = "true", matchIfMissing = true)
-    @AutoConfigureAfter(name = "org.springframework.cloud.loadbalancer.config.LoadBalancerAutoConfiguration")
     public static class DataIsolationConfiguration {
-
-        /**
-         * 负载均衡 RestClient 构建器配置。
-         * <p>
-         * 当环境具备 Spring Cloud LoadBalancer 时，为 RestClient 提供 {@link LoadBalanced}
-         * 版本的构建器，供无 Feign 场景下的 HTTP Interface 客户端复用。
-         * </p>
-         */
-        @Configuration(proxyBeanMethods = false)
-        @ConditionalOnClass(name = "org.springframework.cloud.client.loadbalancer.LoadBalanced")
-        public static class RestClientLoadBalancerConfiguration {
-            /**
-             * 注册带负载均衡能力的 RestClient 构建器。
-             *
-             * @return RestClient.Builder
-             */
-            @Bean
-            @LoadBalanced
-            @ConditionalOnMissingBean(annotation = LoadBalanced.class)
-            public RestClient.Builder restClientBuilder() {
-                return RestClient.builder();
-            }
-        }
 
         /**
          * 默认组织层级客户端实现配置。
          * <p>
          * 仅在用户未自定义 {@link DataScopeExaminer} 时生效：
-         * Feign 可用时启用 Feign 客户端；否则回退为 RestClient 客户端。
+         * Feign 可用时启用 Feign 客户端；否则编程注册 HTTP Service 客户端。
          * </p>
          */
         @Configuration(proxyBeanMethods = false)
@@ -147,56 +112,25 @@ public class IsolationAutoConfiguration {
              */
             @Configuration(proxyBeanMethods = false)
             @EnableFeignClients(clients = OrganHierarchyOpenFeign.class)
-            @ConditionalOnClass(name = "org.springframework.cloud.openfeign.FeignClient")
+            @ConditionalOnClass(name = HttpServiceAutoConfiguration.FEIGN_CLIENT_CLASS)
             public static class FeignActivationConfiguration {
 
             }
 
             /**
-             * 在未启用 Feign 时创建 HTTP Interface 客户端实现。
-             *
-             * @param builder     默认 RestClient 构建器
-             * @param props       隔离配置
-             * @param beanFactory Bean 工厂
-             * @return 组织层级关系客户端
+             * 无 Feign 且有 RestClient starter 时编程注册 HTTP Service 客户端。
              */
-            @Bean
-            @ConditionalOnMissingClass("org.springframework.cloud.openfeign.FeignClient")
-            public OrganHierarchyClient organHierarchyRestClient(RestClient.Builder builder,
-                                                                 IsolationProperties props,
-                                                                 ConfigurableBeanFactory beanFactory) {
+            @Configuration(proxyBeanMethods = false)
+            @ConditionalOnMissingClass(HttpServiceAutoConfiguration.FEIGN_CLIENT_CLASS)
+            @ConditionalOnClass(name = HttpServiceAutoConfiguration.REST_CLIENT_CLASS)
+            @ConditionalOnBean(InternalHttpClients.class)
+            public static class HttpServiceActivationConfiguration {
 
-                // 1. 尝试寻找带负载均衡标记的 Builder
-                RestClient.Builder lbBuilder = null;
-                try {
-                    lbBuilder = BeanFactoryAnnotationUtils.qualifiedBeanOfType(
-                        beanFactory, RestClient.Builder.class,
-                        "org.springframework.cloud.client.loadbalancer.LoadBalanced"
-                    );
-                } catch (Exception ignored) {
-                    // 没找到则保持为 null
+                @Bean
+                OrganHierarchyRestClient organHierarchyRestClient(InternalHttpClients internalHttpClients,
+                                                                  IsolationProperties properties) {
+                    return internalHttpClients.client(OrganHierarchyRestClient.class, properties.baseUrl());
                 }
-
-                // 2. 【关键】如果找到了就用 lbBuilder，没找到（返回 null）就用方法参数里的默认 builder
-                // 这样在没有负载均衡环境时，依然可以根据 serviceUrl 正常工作
-                RestClient.Builder finalBuilder = Objects.nonNull(lbBuilder) ? lbBuilder : builder;
-
-                // noinspection
-                String baseAddress = StringUtils.hasText(props.getServiceUrl())
-                    ? props.getServiceUrl()
-                    : "http://" + props.getServiceName();
-
-                // 2. 使用你源码中确认存在的 fromUriString 方法, 它会自动解析 scheme, host, port 等信息
-                String rootUrl = UriComponentsBuilder.fromUriString(baseAddress)
-                    .path(props.getServicePath()) // 智能拼接 servicePath
-                    .toUriString();
-
-                // 3. 创建代理工厂并激活占位符解析
-                return HttpServiceProxyFactory
-                    .builderFor(RestClientAdapter.create(finalBuilder.baseUrl(rootUrl).build()))
-                    .embeddedValueResolver(beanFactory::resolveEmbeddedValue)
-                    .build()
-                    .createClient(OrganHierarchyRestClient.class);
             }
 
             /**
@@ -221,43 +155,25 @@ public class IsolationAutoConfiguration {
 
             @Configuration(proxyBeanMethods = false)
             @EnableFeignClients(clients = DataPermissionPolicyOpenFeign.class)
-            @ConditionalOnClass(name = "org.springframework.cloud.openfeign.FeignClient")
+            @ConditionalOnClass(name = HttpServiceAutoConfiguration.FEIGN_CLIENT_CLASS)
             public static class FeignPolicyActivationConfiguration {
 
             }
 
-            @Bean
-            @ConditionalOnMissingClass("org.springframework.cloud.openfeign.FeignClient")
-            public DataPermissionPolicyClient dataPermissionPolicyRestClient(
-                RestClient.Builder builder,
-                IsolationProperties props,
-                ConfigurableBeanFactory beanFactory
-            ) {
-                RestClient.Builder lbBuilder = null;
-                try {
-                    lbBuilder = BeanFactoryAnnotationUtils.qualifiedBeanOfType(
-                        beanFactory, RestClient.Builder.class,
-                        "org.springframework.cloud.client.loadbalancer.LoadBalanced"
-                    );
-                } catch (Exception ignored) {
-                    // ignore
+            /**
+             * 无 Feign 且有 RestClient starter 时编程注册 HTTP Service 客户端。
+             */
+            @Configuration(proxyBeanMethods = false)
+            @ConditionalOnMissingClass(HttpServiceAutoConfiguration.FEIGN_CLIENT_CLASS)
+            @ConditionalOnClass(name = HttpServiceAutoConfiguration.REST_CLIENT_CLASS)
+            @ConditionalOnBean(InternalHttpClients.class)
+            public static class HttpServicePolicyActivationConfiguration {
+
+                @Bean
+                DataPermissionPolicyRestClient dataPermissionPolicyRestClient(InternalHttpClients internalHttpClients,
+                                                                              IsolationProperties properties) {
+                    return internalHttpClients.client(DataPermissionPolicyRestClient.class, properties.policyBaseUrl());
                 }
-
-                RestClient.Builder finalBuilder = Objects.nonNull(lbBuilder) ? lbBuilder : builder;
-                // noinspection
-                String baseAddress = StringUtils.hasText(props.getPolicyServiceUrl())
-                    ? props.getPolicyServiceUrl()
-                    : "http://" + props.getPolicyServiceName();
-
-                String rootUrl = UriComponentsBuilder.fromUriString(baseAddress)
-                    .path(props.getPolicyServicePath())
-                    .toUriString();
-
-                return HttpServiceProxyFactory
-                    .builderFor(RestClientAdapter.create(finalBuilder.baseUrl(rootUrl).build()))
-                    .embeddedValueResolver(beanFactory::resolveEmbeddedValue)
-                    .build()
-                    .createClient(DataPermissionPolicyRestClient.class);
             }
         }
 

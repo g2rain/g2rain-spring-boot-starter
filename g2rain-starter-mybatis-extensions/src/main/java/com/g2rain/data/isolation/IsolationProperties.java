@@ -1,5 +1,6 @@
 package com.g2rain.data.isolation;
 
+import com.g2rain.http.InternalHttpClients;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -29,46 +30,64 @@ public class IsolationProperties {
 
 
     /**
-     * 目标微服务的名称，用于注册中心发现。默认 g2rain-basis。
+     * 目标微服务的名称（Feign 与 HTTP Service 实现共用）。
      * 对应占位符：${g2rain.data.isolation.service-name}
      */
     private String serviceName = "g2rain-basis";
 
     /**
-     * 目标微服务的绝对 URL（用于开发环境直连，不走注册中心）。默认空。
+     * 目标微服务的绝对 URL（Feign 与 HTTP Service 实现共用；非空时覆盖 service-name）。
      * 对应占位符：${g2rain.data.isolation.service-url}
      */
     private String serviceUrl = "";
 
     /**
-     * 接口的基础路径，默认 organ。
+     * 接口的基础路径（Feign 与 HTTP Service 实现共用）。
      * 对应占位符：${g2rain.data.isolation.service-path}
      */
     private String servicePath = "organ";
 
     /**
-     * 具体检查层级关系的业务路径。
+     * 具体检查层级关系的业务路径（Feign 与 HTTP Service 实现共用）。
      * 对应占位符：${g2rain.data.isolation.path-business}
      */
     private String pathBusiness = "/hierarchy/exists";
 
     /**
-     * 权限策略服务名，默认 g2rain-department。
+     * 权限策略服务名（Feign 与 HTTP Service 实现共用）。
      */
     private String policyServiceName = "g2rain-department";
 
     /**
-     * 权限策略服务直连 URL，默认空。
+     * 权限策略服务直连 URL（Feign 与 HTTP Service 实现共用；非空时覆盖 policy-service-name）。
      */
     private String policyServiceUrl = "";
 
     /**
-     * 权限策略接口基础路径，默认 data_permission_meta。
+     * 权限策略接口基础路径（Feign 与 HTTP Service 实现共用）。
      */
     private String policyServicePath = "data_permission_meta";
 
     /**
-     * 权限策略解析路径，默认 /policy_resolve。
+     * 权限策略解析路径（Feign 与 HTTP Service 实现共用）。
      */
     private String policyResolvePath = "/policy_resolve";
+
+    /**
+     * 机构层级客户端出站根地址：{@code service-url} 非空用它，否则 {@code http://} + {@code service-name}，再拼 {@code service-path}。
+     *
+     * @return 出站根地址
+     */
+    public String baseUrl() {
+        return InternalHttpClients.baseUrl(serviceUrl, serviceName, servicePath);
+    }
+
+    /**
+     * 权限策略客户端出站根地址：{@code policy-service-url} 非空用它，否则 {@code http://} + {@code policy-service-name}，再拼 {@code policy-service-path}。
+     *
+     * @return 出站根地址
+     */
+    public String policyBaseUrl() {
+        return InternalHttpClients.baseUrl(policyServiceUrl, policyServiceName, policyServicePath);
+    }
 }

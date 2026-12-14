@@ -27,7 +27,9 @@
 |---------|------|
 | `g2rain-starter-web-infra` | 提供 `PrincipalContextHolder`，隔离逻辑依赖当前登录机构 / 用户 / 部门路径 |
 | `g2rain-starter-department-principal` | 登录态构建时从 `g2rain-department` 拉取 `deptPath` 写入 Principal，**部门隔离必需** |
-| `spring-cloud-starter-openfeign`（可选） | 存在 Feign 时优先使用 Feign 调用远程服务；否则回退 RestClient HTTP Interface |
+| `spring-cloud-starter-openfeign`（可选） | 存在 Feign 时优先使用 Feign 调用远程服务 |
+| `spring-boot-starter-restclient`（无 Feign 时） | 无 Feign 时用 HTTP Service 客户端；与 Feign 都没有则不注册远程客户端 |
+| `spring-cloud-starter-loadbalancer`（推荐） | 按服务名负载均衡；没有时请配 `service-url` / `policy-service-url` 直连 |
 
 ## 分页
 
@@ -85,7 +87,7 @@ g2rain:
       policy-resolve-path: /policy_resolve
 ```
 
-远程客户端：类路径存在 OpenFeign 时优先 Feign；否则使用带负载均衡的 RestClient。
+远程客户端：类路径存在 OpenFeign 时优先 Feign；否则使用 HTTP Service（RestClient）。两种实现共用上表配置；没有负载均衡时配 `service-url` / `policy-service-url` 直连。
 
 ### Mapper 标注
 

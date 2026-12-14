@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.service.annotation.GetExchange;
 
 /**
- * 基于 Spring HTTP Interface 的数据权限策略客户端实现。
+ * 基于 Spring HTTP Service 的数据权限策略客户端实现。
  * <p>
  * 当工程未启用 OpenFeign 时，自动配置会回退为该实现。
  * </p>

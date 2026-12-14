@@ -76,6 +76,7 @@
         <module>g2rain-starter-cache-sync</module>
         <module>g2rain-starter-identity-client</module>
         <module>g2rain-starter-feign-plus</module>
+        <module>g2rain-starter-http-service</module>
         <module>g2rain-starter-tracing-otel</module>
         <module>g2rain-starter-stream-redis</module>
         <module>g2rain-starter-spring-doc</module>
