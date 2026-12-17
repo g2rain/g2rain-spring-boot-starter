@@ -8,6 +8,7 @@
 - 新增 `ErrorRenderer` 机制，全局异常经渲染器输出，缺省仍为 HTTP 200 加 `Result`。
 - `GlobalExceptionFilter` 的构造参数由 `ExceptionProcessor` 改为 `ErrorRenderers`（不兼容）。
 - `IsolationErrorCode` 补语义类别。
+- tracing-otel：OTLP 导出排除 `opentelemetry-exporter-sender-okhttp`，改用 `opentelemetry-exporter-sender-jdk`（JDK HttpClient），避免 okhttp 5（`okhttp-jvm`）与服务自带的 okhttp 4 同包冲突。
 
 ## 1.0.6 — 待发布
 
