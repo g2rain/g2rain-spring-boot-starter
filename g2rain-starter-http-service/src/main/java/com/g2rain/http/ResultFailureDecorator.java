@@ -43,7 +43,7 @@ public final class ResultFailureDecorator extends HttpExchangeAdapterDecorator {
         if (log.isDebugEnabled()) {
             // 文件流等二进制响应无法也不应 JSON 序列化，只记类型
             if (body instanceof Resource || body instanceof byte[]) {
-                log.debug("[HttpService][Response] binary body type={}", body.getClass().getSimpleName());
+                log.debug("[HttpService][Response] binary body type={}", body.getClass().getName());
             } else {
                 log.debug("[HttpService][Response] body={}", JsonCodecFactory.instance().obj2str(body));
             }
