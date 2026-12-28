@@ -7,14 +7,18 @@ import org.springframework.core.Ordered;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
 
 /**
- * 在未显式配置时注入 {@code spring.http.converters.preferred-json-mapper=g2rain}。
+ * 注入 web-infra 默认配置：preferred JSON mapper 与 Jackson 3 对齐项。
  * <p>
- * Starter jar 内的 {@code application.yml} 不会合并进业务服务 Environment，需在后处理器阶段补充默认值。
+ * 使用 {@code addLast}，业务/本地配置可覆盖。Starter jar 内的 {@code application.yml}
+ * 不会合并进业务服务 Environment，故在后处理器阶段补充。
  * </p>
+ *
+ * @author alpha
+ * @since 2026/12/9
  */
 public class JsonMapperPostProcessor implements EnvironmentPostProcessor, Ordered {
 
@@ -22,15 +26,22 @@ public class JsonMapperPostProcessor implements EnvironmentPostProcessor, Ordere
 
     private static final String PREFERRED_JSON_MAPPER = "spring.http.converters.preferred-json-mapper";
 
+    private static final String SORT_PROPERTIES_ALPHABETICALLY = "spring.jackson.mapper.sort-properties-alphabetically";
+
+    private static final String FAIL_ON_NULL_FOR_PRIMITIVES = "spring.jackson.deserialization.fail-on-null-for-primitives";
+
     @Override
     public void postProcessEnvironment(@NonNull ConfigurableEnvironment environment, @NonNull SpringApplication application) {
-        if (Objects.nonNull(environment.getProperty(PREFERRED_JSON_MAPPER))) {
+        if (environment.getPropertySources().contains(PROPERTY_SOURCE_NAME)) {
             return;
         }
 
-        environment.getPropertySources().addLast(new MapPropertySource(
-            PROPERTY_SOURCE_NAME, Map.of(PREFERRED_JSON_MAPPER, "g2rain")
-        ));
+        Map<String, Object> defaults = new LinkedHashMap<>();
+        defaults.put(PREFERRED_JSON_MAPPER, "g2rain");
+        defaults.put(SORT_PROPERTIES_ALPHABETICALLY, "false");
+        defaults.put(FAIL_ON_NULL_FOR_PRIMITIVES, "true");
+
+        environment.getPropertySources().addLast(new MapPropertySource(PROPERTY_SOURCE_NAME, defaults));
     }
 
     @Override
