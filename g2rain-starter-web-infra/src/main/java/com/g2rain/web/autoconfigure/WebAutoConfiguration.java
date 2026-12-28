@@ -4,7 +4,11 @@ package com.g2rain.web.autoconfigure;
 import com.g2rain.common.exception.DefaultExceptionProcessor;
 import com.g2rain.common.exception.ErrorMessageRegistry;
 import com.g2rain.common.exception.ExceptionProcessor;
+import com.g2rain.web.exception.DataAccessExceptionHandler;
+import com.g2rain.web.exception.ErrorRenderer;
+import com.g2rain.web.exception.ErrorRenderers;
 import com.g2rain.web.exception.GlobalExceptionHandler;
+import com.g2rain.web.exception.ResultErrorRenderer;
 import com.g2rain.web.filters.AccessLogFilter;
 import com.g2rain.web.filters.GlobalExceptionFilter;
 import com.g2rain.web.filters.HttpWrapperFilter;
@@ -16,11 +20,13 @@ import lombok.NonNull;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Role;
 import org.springframework.core.Ordered;
@@ -137,6 +143,33 @@ public class WebAutoConfiguration implements WebMvcConfigurer {
     }
 
     /**
+     * 注册缺省错误渲染器。
+     *
+     * @param exceptionProcessor 本地化并组装 {@code Result}
+     * @return 缺省渲染器
+     */
+    @Bean
+    @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+    public ResultErrorRenderer resultErrorRenderer(ExceptionProcessor exceptionProcessor) {
+        return new ResultErrorRenderer(exceptionProcessor);
+    }
+
+    /**
+     * 注册按顺序选择的错误渲染器。
+     *
+     * @param renderers 全部 {@link ErrorRenderer}，其中的缺省渲染器不参与选择
+     * @param fallback  都不支持时使用的缺省渲染器
+     * @return 渲染器集合
+     */
+    @Bean
+    @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+    public ErrorRenderers errorRenderers(ObjectProvider<ErrorRenderer> renderers, ResultErrorRenderer fallback) {
+        return new ErrorRenderers(renderers.orderedStream()
+            .filter(renderer -> renderer != fallback)
+            .toList(), fallback);
+    }
+
+    /**
      * 注册 {@link GlobalExceptionFilter} Bean。
      *
      * @return GlobalHandlerExceptionResolver 实例
@@ -146,8 +179,8 @@ public class WebAutoConfiguration implements WebMvcConfigurer {
     @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
     @ConditionalOnMissingBean(GlobalExceptionFilter.class)
     @ConditionalOnProperty(prefix = "g2rain.web", name = "global-exception-filter-enabled", havingValue = "true", matchIfMissing = true)
-    public GlobalExceptionFilter globalExceptionFilter(ExceptionProcessor exceptionProcessor) {
-        return new GlobalExceptionFilter(exceptionProcessor, properties);
+    public GlobalExceptionFilter globalExceptionFilter(ErrorRenderers errorRenderers) {
+        return new GlobalExceptionFilter(errorRenderers, properties);
     }
 
     /**
@@ -277,5 +310,15 @@ public class WebAutoConfiguration implements WebMvcConfigurer {
                 Ordered.HIGHEST_PRECEDENCE + properties.getIdentityParamInjectorOrder()
             );
         }
+    }
+
+    /**
+     * 有数据访问（spring-tx 在类路径上）时注册数据库异常处理。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.springframework.dao.DataAccessException")
+    @Import(DataAccessExceptionHandler.class)
+    static class DataAccessExceptionConfiguration {
+
     }
 }

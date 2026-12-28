@@ -12,6 +12,8 @@
 
 `IdGeneratorClient` 提供 ID 生成契约。`DepartmentPrincipalClient` 提供部门主体解析契约。Feign Plus 提供 Contract、请求拦截器和 Decoder，可由同名用户 Bean 替换。
 
+`g2rain-starter-http-service` 提供出站 HTTP Service 基础设施：`PrincipalHeaderInterceptor`、`InternalHttpClients`（RestClient）、`InternalWebClients`（WebClient）。三项能力按需引入配套 starter：`spring-boot-starter-restclient`、`spring-boot-starter-webclient`、`spring-cloud-starter-loadbalancer`；classpath 有才注册对应 Bean。
+
 ## 数据隔离
 
 主要扩展契约包括 `DataPermissionPolicyClient`、`DataPermissionPolicyResolver`、`DataScopeExaminer` 和 `OrganHierarchyClient`；声明式入口为 `@DataIsolation` 与 `@IgnoreIsolation`。隔离元数据、策略范围和处理器属于公共兼容面，变更必须覆盖 SQL 与授权语义测试。

@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.service.annotation.GetExchange;
 
 /**
- * 基于 Spring HTTP Interface 的部门 Principal 增强客户端实现。
+ * 基于 Spring HTTP Service 的部门 Principal 增强客户端实现。
  */
 public interface DepartmentPrincipalRestClient extends DepartmentPrincipalClient {
 
